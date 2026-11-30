@@ -1,0 +1,68 @@
+name: Docker build, test and smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  MAX_IMAGE_MB: 500   # fail the build if the serving image grows past this
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the test stage (trains, quality gate, API tests inside the image)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: test
+          load: true
+          tags: wine-classifier-test:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build the serving image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: serving
+          load: true
+          tags: wine-classifier:ci
+          build-args: |
+            MODEL_VERSION=ci-${{ github.run_number }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+
+      - name: Image size budget
+        run: |
+          size=$(( $(docker image inspect -f '{{.Size}}' wine-classifier:ci) / 1024 / 1024 ))
+          echo "serving image: ${size} MB (budget ${MAX_IMAGE_MB} MB)"
+          test "$size" -le "$MAX_IMAGE_MB"
+
+      - name: Serving image has no TensorFlow, no pip and runs as non-root
+        run: |
+          docker run --rm --entrypoint sh wine-classifier:ci -c '
+            test "$(id -u)" = 10001 &&
+            ! python -c "import tensorflow" 2>/dev/null &&
+            ! test -e /opt/venv/bin/pip && echo ok'
+
+      - name: Quality gate blocks a model below the accuracy bar
+        run: |
+          if docker build --target serving --build-arg MIN_ACCURACY=0.999 -t should-not-exist . ; then
+            echo "build should have failed"; exit 1
+          fi
+          echo "quality gate correctly failed the build"
+
+      - name: Compose up + smoke test over HTTP
+        run: |
+          docker compose up -d --build --wait
+          docker compose --profile test run --rm smoke-test
+          docker compose down
