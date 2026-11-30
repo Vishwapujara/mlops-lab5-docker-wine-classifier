@@ -1,0 +1,3 @@
+# Trainer stage only - never shipped in the serving image
+tensorflow==2.21.0
+scikit-learn==1.9.1

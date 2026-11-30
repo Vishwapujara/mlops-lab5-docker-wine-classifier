@@ -1,0 +1,7 @@
+# Serving image: LiteRT runs the .tflite model without full TensorFlow
+ai-edge-litert==2.4.1
+numpy==2.5.5
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn==0.55.0
+jinja2==3.1.6

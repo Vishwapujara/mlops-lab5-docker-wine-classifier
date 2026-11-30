@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wine Cultivar Classifier</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+    h1 { margin-bottom: .25rem; }
+    .meta { color: #6b7280; font-size: .9rem; margin-bottom: 1.5rem; }
+    form { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1.25rem; }
+    label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
+    input { padding: .45rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: .95rem; }
+    .actions { grid-column: 1 / -1; display: flex; gap: .75rem; }
+    button { padding: .6rem 1.2rem; border: 0; border-radius: 6px; background: #7f1d1d; color: #fff; cursor: pointer; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    #result { margin-top: 1.5rem; padding: 1rem; border-radius: 8px; background: #f9fafb; display: none; }
+    pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Wine Cultivar Classifier</h1>
+  <div class="meta">
+    Model {{ meta.model_version }} · test accuracy {{ meta.test_accuracy }} · trained {{ meta.trained_at }}
+  </div>
+  <form id="form">
+    {% for f in features %}
+    <label>{{ f.replace('_', ' ') }}<input type="number" step="any" min="0" name="{{ f }}" required></label>
+    {% endfor %}
+    <div class="actions">
+      <button type="submit">Predict</button>
+      <button type="button" class="secondary" id="example">Fill example</button>
+    </div>
+  </form>
+  <div id="result"></div>
+  <script>
+    // First sample of the Wine dataset (a cultivar_1 wine).
+    const EXAMPLE = [14.23, 1.71, 2.43, 15.6, 127, 2.8, 3.06, 0.28, 2.29, 5.64, 1.04, 3.92, 1065];
+    const form = document.getElementById("form");
+    document.getElementById("example").onclick = () =>
+      [...form.elements].filter(e => e.name).forEach((e, i) => e.value = EXAMPLE[i]);
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const sample = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, Number(v)]));
+      const response = await fetch("/predict", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({instances: [sample]})
+      });
+      const data = await response.json();
+      const box = document.getElementById("result");
+      box.style.display = "block";
+      box.innerHTML = response.ok
+        ? `<strong>Prediction: ${data.predictions[0].cultivar}</strong><pre>${JSON.stringify(data.predictions[0].probabilities, null, 2)}</pre>`
+        : `<strong>Error ${response.status}</strong><pre>${JSON.stringify(data, null, 2)}</pre>`;
+    };
+  </script>
+</body>
+</html>

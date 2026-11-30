@@ -1,0 +1,45 @@
+# docker compose up -d --build                         -> build (train + quality gate) and run the API
+# docker compose --profile test run --rm smoke-test    -> start the API if needed and test it over HTTP
+name: wine-classifier
+
+services:
+  api:
+    build:
+      context: .
+      target: serving
+      args:
+        MODEL_VERSION: ${MODEL_VERSION:-1.0.0}
+        MIN_ACCURACY: ${MIN_ACCURACY:-0.9}
+        GIT_SHA: ${GIT_SHA:-unknown}        # recorded in the image's OCI labels
+        BUILD_DATE: ${BUILD_DATE:-unknown}
+    image: wine-classifier:${MODEL_VERSION:-1.0.0}
+    ports:
+      - "8000:8000"
+    # Hardening: nothing in the container can be written except /tmp, no Linux capabilities,
+    # no privilege escalation, and bounded CPU / memory.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    restart: unless-stopped
+    # The healthcheck comes from the image's HEALTHCHECK instruction.
+
+  smoke-test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: test
+    image: wine-classifier-test:${MODEL_VERSION:-1.0.0}
+    working_dir: /app/tests
+    command: ["python", "smoke_test.py", "http://api:8000"]
+    depends_on:
+      api:
+        condition: service_healthy
